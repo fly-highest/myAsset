@@ -12,7 +12,7 @@
   let hiddenLines = [];
   try { const s = JSON.parse(localStorage.getItem(LINES_KEY) || '[]'); if (Array.isArray(s)) hiddenLines = s; } catch (e) { /* 무시 */ }
   const saveHidden = () => { try { localStorage.setItem(LINES_KEY, JSON.stringify(hiddenLines)); } catch (e) { /* 무시 */ } };
-  const TOTAL_COLOR = '#1d2433';
+  const totalColor = () => (window.Theme && Theme.isDark() ? '#c8cfdb' : '#1d2433'); // 총액 선: 나이트 모드에서는 밝게
   const RANGES = [['1W', '1주'], ['1M', '1개월'], ['3M', '3개월'], ['6M', '6개월'], ['1Y', '1년'], ['ALL', '전체']];
   const modelCache = new Map();
   // 스냅샷 모델 캐시: 같은 id 라도 다시 만든 스냅샷(생성 시각·금시세가 다름)은 새로 계산, 항목이 비어 있으면 저장하지 않음
@@ -100,7 +100,7 @@
     const chron = entries.slice().reverse();
     const lineVal = (agg, m) => (agg ? Calc.view(agg, lineMode, m.fx, m.gold).parts[0].val : null);
     const lineSeries = [
-      { code: 'TOTAL', label: '총액', color: TOTAL_COLOR, total: true, data: chron.map(e => lineVal(e.model.total, e.model)) },
+      { code: 'TOTAL', label: '총액', color: totalColor(), total: true, data: chron.map(e => lineVal(e.model.total, e.model)) },
       ...Groups.list.map(g => ({ code: g.code, label: g.name, color: g.color, data: chron.map(e => { const x = e.model.groups[g.code]; return lineVal(x && x.agg, e.model); }) }))
     ];
     const lineLabels = chron.map(e => (e.tag && e.tag.startsWith('현재') ? `${e.label} 현재` : e.label));

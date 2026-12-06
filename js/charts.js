@@ -167,8 +167,44 @@ window.Charts = (function () {
   // 이력: 총액 · 자산군별 평가금액 추이 (선). series = [{ code, label, color, data, total? }], cur = 표시 통화, hidden = 숨길 code 목록
   //   라벨은 'YYYY-MM-DD' (맨 끝 '현재' 점은 'YYYY-MM-DD 현재')
   function groupLines(canvasId, labels, series, cur, hidden = []) {
+    // 선 오른쪽 끝 위에 이름 표시 (보이는 선만, 겹치면 위아래로 벌림)
+    const endLabels = {
+      id: 'endLabels',
+      afterDatasetsDraw(chart) {
+        const { ctx, chartArea } = chart;
+        const items = [];
+        chart.data.datasets.forEach((ds, i) => {
+          if (!chart.isDatasetVisible(i)) return;
+          const pts = chart.getDatasetMeta(i).data;
+          let k = ds.data.length - 1;
+          while (k >= 0 && ds.data[k] == null) k--;
+          if (k < 0 || !pts[k]) return;
+          items.push({ text: ds.label, color: ds.borderColor, x: pts[k].x, y: pts[k].y - 7 });
+        });
+        items.sort((a, b) => a.y - b.y);
+        const GAP = 15;
+        for (let i = 1; i < items.length; i++) if (items[i].y - items[i - 1].y < GAP) items[i].y = items[i - 1].y + GAP;
+        const over = items.length ? items[items.length - 1].y - (chartArea.bottom - 2) : 0;
+        if (over > 0) items.forEach(it => { it.y -= over; });
+        items.forEach(it => { if (it.y < chartArea.top + 10) it.y = chartArea.top + 10; });
+        ctx.save();
+        ctx.font = '600 12px "Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'bottom';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = window.Theme ? Theme.c('#ffffff') : '#fff'; // 글자 테두리 = 패널 색
+        items.forEach(it => {
+          ctx.strokeText(it.text, it.x, it.y);
+          ctx.fillStyle = it.color;
+          ctx.fillText(it.text, it.x, it.y);
+        });
+        ctx.restore();
+      }
+    };
     return UI.chart(canvasId, {
       type: 'line',
+      plugins: [endLabels],
       data: {
         labels,
         datasets: series.map(s => ({
