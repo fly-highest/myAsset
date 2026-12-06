@@ -164,5 +164,36 @@ window.Charts = (function () {
     });
   }
 
-  return { snapshotSeries, trend, doughnut, groupShare };
+  // 이력: 총액 · 자산군별 평가금액 추이 (선). series = [{ code, label, color, data, total? }], cur = 표시 통화, hidden = 숨길 code 목록
+  //   라벨은 'YYYY-MM-DD' (맨 끝 '현재' 점은 'YYYY-MM-DD 현재')
+  function groupLines(canvasId, labels, series, cur, hidden = []) {
+    return UI.chart(canvasId, {
+      type: 'line',
+      data: {
+        labels,
+        datasets: series.map(s => ({
+          label: s.label, code: s.code, data: s.data, hidden: hidden.includes(s.code),
+          borderColor: s.color, backgroundColor: s.color,
+          borderWidth: s.total ? 2.6 : 1.8, pointRadius: labels.length <= 31 ? 2 : 0, pointHoverRadius: 4, tension: 0.15, spanGaps: true
+        }))
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { display: false }, // 위쪽 체크박스가 범례 역할
+          tooltip: {
+            itemSort: (a, b) => (b.parsed.y ?? 0) - (a.parsed.y ?? 0),
+            callbacks: { label: c => `${c.dataset.label}: ${Fmt.money(c.parsed.y, cur)}` }
+          }
+        },
+        scales: {
+          x: { ticks: { maxTicksLimit: 8, callback: function (v) { const l = this.getLabelForValue(v); return /현재/.test(l) ? '현재' : Fmt.md(l); } }, grid: { display: false } },
+          y: { ticks: { callback: tick(cur) }, grid: { color: '#eef1f5' } }
+        }
+      }
+    });
+  }
+
+  return { snapshotSeries, trend, doughnut, groupShare, groupLines };
 })();

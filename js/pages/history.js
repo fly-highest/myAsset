@@ -7,6 +7,12 @@
   const DIMH_KEY = 'myAsset.history.dim';
   let dimH = 'group';
   try { const s = localStorage.getItem(DIMH_KEY); if (s === 'broker' || s === 'account') dimH = s; } catch (e) { /* 무시 */ }
+  // 자산군별 추이 차트: 숨긴 선(code 목록) — 이 브라우저에 기억 (새로 생긴 자산군은 기본으로 보임)
+  const LINES_KEY = 'myAsset.history.hiddenLines';
+  let hiddenLines = [];
+  try { const s = JSON.parse(localStorage.getItem(LINES_KEY) || '[]'); if (Array.isArray(s)) hiddenLines = s; } catch (e) { /* 무시 */ }
+  const saveHidden = () => { try { localStorage.setItem(LINES_KEY, JSON.stringify(hiddenLines)); } catch (e) { /* 무시 */ } };
+  const TOTAL_COLOR = '#1d2433';
   const RANGES = [['1W', '1주'], ['1M', '1개월'], ['3M', '3개월'], ['6M', '6개월'], ['1Y', '1년'], ['ALL', '전체']];
   const modelCache = new Map();
   // 스냅샷 모델 캐시: 같은 id 라도 다시 만든 스냅샷(생성 시각·금시세가 다름)은 새로 계산, 항목이 비어 있으면 저장하지 않음
@@ -88,6 +94,19 @@
       table = UI.statusTable(entries.map((e, i) => ({ ...e, model: { ...e.model, groups: bd.groups[i] } })), mode, { empty: '스냅샷이 없습니다', drawdown: true, list: bd.list, dimLabel: dimH === 'broker' ? '증권사' : '계좌' });
     } else table = UI.statusTable(entries, mode, { empty: '스냅샷이 없습니다', drawdown: true });
 
+    // 총액 · 자산군별 추이 (선 차트, 오래된 날짜 → 최근, 맨 끝은 '현재'). 통화별 모드는 한 차트에 ₩·$ 를 섞을 수 없어 원화 환산으로
+    const lineMode = mode === 'MIXED' ? 'KRW' : mode;
+    const lineCur = lineMode === 'USD' ? 'USD' : lineMode === 'GOLD' ? 'XAU' : 'KRW';
+    const chron = entries.slice().reverse();
+    const lineVal = (agg, m) => (agg ? Calc.view(agg, lineMode, m.fx, m.gold).parts[0].val : null);
+    const lineSeries = [
+      { code: 'TOTAL', label: '총액', color: TOTAL_COLOR, total: true, data: chron.map(e => lineVal(e.model.total, e.model)) },
+      ...Groups.list.map(g => ({ code: g.code, label: g.name, color: g.color, data: chron.map(e => { const x = e.model.groups[g.code]; return lineVal(x && x.agg, e.model); }) }))
+    ];
+    const lineLabels = chron.map(e => (e.tag && e.tag.startsWith('현재') ? `${e.label} 현재` : e.label));
+    const linePicks = lineSeries.map(s => `<label class="ma-pick line-pick" style="--c:${s.color}"><input type="checkbox" data-line="${s.code}" ${hiddenLines.includes(s.code) ? '' : 'checked'}><i class="line-sw"></i>${esc(s.label)}</label>`).join('');
+    const lineUnit = { KRW: mode === 'MIXED' ? '원화 환산 (통화별 모드에서는 원화로 합쳐 표시)' : '원화 환산', USD: '달러 환산 (당시 환율)', XAU: '금 환산 (그날 금 시세, g)' }[lineCur];
+
     document.getElementById('main').innerHTML = `
       <div class="page-hd">
         <div><h1>이력</h1><p class="desc">매일 08:00 KST 스냅샷으로 저장된 과거 자산 현황입니다. 과거 값은 당시 가격·환율·매입환율·자산군·계좌명으로 계산하며 이후 변경되지 않습니다.</p></div>
@@ -108,6 +127,11 @@
         <div class="card pad"><div class="sec-hd"><h2>자산군 비중 추이</h2><span class="small muted">${mode === 'USD' ? '당시 분류 · 달러 환산(당시 환율)' : mode === 'GOLD' ? '당시 분류 · 금 환산(그날 금 시세, g)' : mode === 'KRW' ? '당시 분류 · 원화 환산' : '당시 분류 · 위: 원화 자산(₩) / 아래: 달러 자산($)'}</span></div>${mode === 'MIXED'
           ? '<div class="chart-box half"><canvas id="ch-share-kr"></canvas></div><div class="chart-box half"><canvas id="ch-share-us"></canvas></div>'
           : '<div class="chart-box"><canvas id="ch-share"></canvas></div>'}</div>
+      </div>
+      <div class="sec card pad">
+        <div class="sec-hd"><h2>총액 · 자산군별 추이</h2><span class="small muted">${lineUnit} · 자산군은 당시 분류</span></div>
+        <div class="line-picks"><span class="small muted">차트에 표시:</span>${linePicks}<button type="button" class="btn btn-sm" data-lines="all">전체 선택</button><button type="button" class="btn btn-sm" data-lines="groups">자산군만</button></div>
+        <div class="chart-box"><canvas id="ch-lines"></canvas></div>
       </div>
       <div class="sec">
         <div class="sec-hd"><h2>날짜별 자산 현황</h2><div class="toolbar"><div class="seg" role="group" aria-label="표 묶음">${[['group', '자산군별'], ['broker', '증권사별'], ['account', '증권사/계좌별']].map(([k, l]) => `<button type="button" data-dimh="${k}" class="${k === dimH ? 'on' : ''}">${l}</button>`).join('')}</div><span class="small muted">${dimH !== 'group' ? '증권사는 지금 계좌 목록 기준 ·' : '자산군은 당시 분류 ·'} 비중은 ${mode === 'MIXED' ? '통화별 자산 안에서의 비중' : '원화 환산 기준'}</span><button type="button" class="btn btn-sm" id="btn-xlsx" title="지금 선택한 기간의 표를 원화환산·달러환산·통화별·금환산·증권사별·증권사·계좌별 6개 탭으로 내려받습니다">엑셀 다운로드</button></div></div>
@@ -162,6 +186,23 @@
         App.toast(`${s.snapshot_date} 08:00 스냅샷을 생성했습니다.`);
       } catch (e) { App.alert(esc(e.message)); }
     };
+
+    // 총액 · 자산군별 추이: 체크박스로 선을 켜고 끔 (다시 그리지 않고 바로 반영)
+    const lineChart = Charts.groupLines('ch-lines', lineLabels, lineSeries, lineCur, hiddenLines);
+    const syncLines = () => {
+      main.querySelectorAll('[data-line]').forEach(cb => { cb.checked = !hiddenLines.includes(cb.dataset.line); });
+      if (lineChart) { lineChart.data.datasets.forEach(ds => { ds.hidden = hiddenLines.includes(ds.code); }); lineChart.update(); }
+      saveHidden();
+    };
+    main.querySelectorAll('[data-line]').forEach(cb => cb.onchange = () => {
+      const c = cb.dataset.line;
+      hiddenLines = cb.checked ? hiddenLines.filter(x => x !== c) : [...hiddenLines, c];
+      syncLines();
+    });
+    main.querySelectorAll('[data-lines]').forEach(b => b.onclick = () => {
+      hiddenLines = b.dataset.lines === 'groups' ? ['TOTAL'] : [];
+      syncLines();
+    });
 
     Charts.trend('ch-trend', await Charts.snapshotSeries(snaps, mode));
     if (mode === 'MIXED') {

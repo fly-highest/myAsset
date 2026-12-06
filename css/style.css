@@ -434,3 +434,9 @@ textarea:focus { outline: 2px solid #b8c9f7; border-color: var(--primary); }
 .strat-todo li { margin: 2px 0; }
 .strat td.right { text-align: right; }
 .strat .since { font-weight: 400; margin-right: 6px; }
+
+/* 이력: 총액 · 자산군별 추이 차트의 표시 선택 체크박스 */
+.line-picks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 2px 0 8px; font-size: 13px; }
+.line-pick .line-sw { display: inline-block; width: 14px; height: 3px; border-radius: 2px; background: var(--c); }
+.line-pick input:not(:checked) ~ .line-sw { opacity: .35; }
+.line-picks .btn { margin-left: 2px; }
