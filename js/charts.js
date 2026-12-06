@@ -136,8 +136,46 @@ window.Charts = (function () {
       const tot = Groups.codes.reduce((s, c) => s + valueOf(models[i], c), 0);
       return tot ? (valueOf(models[i], code) / tot) * 100 : 0;
     };
+    // 영역 오른쪽 바깥에 자산군 이름: 마지막 날짜에서 그 영역의 가운데 높이에 맞추고, 겹치면 위아래로 벌린 뒤 짧은 선으로 이어 줌
+    const bandLabels = {
+      id: 'bandLabels',
+      afterDatasetsDraw(chart) {
+        const { ctx, chartArea, scales } = chart;
+        const n = labels.length - 1;
+        if (n < 0) return;
+        const items = [];
+        let below = scales.y.getPixelForValue(0);
+        chart.data.datasets.forEach((ds, i) => {
+          if (!chart.isDatasetVisible(i)) return;
+          const pt = chart.getDatasetMeta(i).data[n];
+          if (!pt) return;
+          const top = pt.y;
+          if (+ds.data[n] > 0) items.push({ text: ds.label, color: ds.borderColor, mid: (top + below) / 2 });
+          below = top;
+        });
+        items.sort((a, b) => b.mid - a.mid); // 아래(큰 y)부터
+        const GAP = 14, lo = chartArea.bottom - 6, hi = chartArea.top + 6;
+        items.forEach((it, k) => { it.y = Math.min(it.mid, k ? items[k - 1].y - GAP : lo); });
+        const short = items.length ? hi - items[items.length - 1].y : 0; // 위로 넘치면 아래로 되밀기
+        if (short > 0) for (let k = items.length - 1; k >= 0; k--) items[k].y = Math.max(items[k].y, k === items.length - 1 ? hi : items[k + 1].y + GAP);
+        ctx.save();
+        ctx.font = '600 12px "Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const x0 = chartArea.right + 2, xt = chartArea.right + 12;
+        items.forEach(it => {
+          ctx.strokeStyle = it.color;
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(x0, it.mid); ctx.lineTo(xt - 3, it.y); ctx.stroke();
+          ctx.fillStyle = it.color;
+          ctx.fillText(it.text, xt, it.y);
+        });
+        ctx.restore();
+      }
+    };
     return UI.chart(canvasId, {
       type: 'line',
+      plugins: [bandLabels],
       data: {
         labels,
         datasets: Groups.list.map(g => ({
@@ -148,6 +186,7 @@ window.Charts = (function () {
       },
       options: {
         responsive: true, maintainAspectRatio: false, animation: false,
+        layout: { padding: { right: 74 } }, // 오른쪽 자산군 이름 자리
         interaction: { mode: 'index', intersect: false },
         plugins: {
           legend: { position: 'bottom', labels: { boxWidth: 12 } },
