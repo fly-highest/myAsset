@@ -189,7 +189,7 @@ window.Charts = (function () {
         layout: { padding: { right: 74 } }, // 오른쪽 자산군 이름 자리
         interaction: { mode: 'index', intersect: false },
         plugins: {
-          legend: { position: 'bottom', labels: { boxWidth: 12 } },
+          legend: { display: false }, // 오른쪽에 자산군 이름을 적으므로 아래 범례는 없음
           tooltip: { callbacks: { label: c => {
             const w = Fmt.weight(shareOf(c.dataIndex, c.dataset.code));
             return ` ${c.dataset.label}: ${Fmt.money(c.parsed.y, cur)} (${w})`;
