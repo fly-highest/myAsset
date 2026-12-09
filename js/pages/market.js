@@ -60,8 +60,8 @@
       series: [{ pair: 'CUGOLD', label: '구리/금', color: PRICE, derive: copperGoldHistory }] },
     { id: 'ausilver', title: '금 / 은 가격 비율 · 금 1온스로 살 수 있는 은의 온스 · 높으면 은이 상대적으로 쌈', fmt: dec2, tick: v => Number(v).toFixed(0), since: '2000-08-30', ma: ['n200'],
       series: [{ pair: 'AUAG', label: '금/은', color: PRICE, derive: goldSilverHistory }] },
-    { id: 'kr3y', alertAbove: true, title: '한국 국채 3년 (%)', fmt: pctFmt, tick: v => r1(v) + '%', since: '2023-10-11', ma: [], diffAbs: true,
-      series: [{ pair: 'KR3Y', label: '국채 3년', color: PRICE }] },
+    { id: 'kr3y', alertAbove: true, title: '한국 국채금리 (3년 · 10년, %)', fmt: pctFmt, tick: v => r1(v) + '%', since: '2023-10-11', ma: [], diffAbs: true,
+      series: [{ pair: 'KR3Y', label: '3년물', color: PRICE }, { pair: 'KR10Y', label: '10년물', color: PRICE2 }] }, // 10년물 2026-12-09 추가 (네이버, 2023-12~)
     { id: 'kb50', title: 'KB 선도아파트 50 지수 (월간, 2008-12~)', fmt: dec2, tick: v => Number(v).toLocaleString('ko-KR'), since: '2008-12', ma: ['y1'], monthly: true,
       series: [{ pair: 'KB_LEAD50', label: 'KB 선도50', color: PRICE }] },
     // PIR = 아파트 가격 ÷ 연소득 (KB 아파트담보대출 기준, 중간값) → 소득을 한 푼도 안 쓰고 몇 년 모아야 집을 사는지

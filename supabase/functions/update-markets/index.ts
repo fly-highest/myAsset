@@ -1,6 +1,6 @@
 // update-markets — 시장 지표 일별 종가를 DB(fx_daily)에 이어 붙입니다. (매시 15분 자동)
 //   Yahoo(+Google): DXY · WTI · BRENT · QQQ · SPY · KOSPI · KOSDAQ · GLD · IEF · VIX · COPPER · XAU(국제 금시세) · SILVER(은) · BTC(매일)
-//   그 밖: 미 재무부(국채 10년·2년·금리차) · 업비트(비트코인 원화 · 데이터랩 비트코인 도미넌스) · 네이버(한국 국채 3년) · KB(선도아파트 50 · 아파트 PIR) · FRED(하이일드 스프레드·M2) · CNN(공포·탐욕)
+//   그 밖: 미 재무부(국채 10년·2년·금리차) · 업비트(비트코인 원화 · 데이터랩 비트코인 도미넌스) · 네이버(한국 국채 3년 · 10년) · KB(선도아파트 50 · 아파트 PIR) · FRED(하이일드 스프레드·M2) · CNN(공포·탐욕)
 //   1순위: Google Finance (Google 시트의 GOOGLEFINANCE, 매시 정각 update-prices 와 같은 시트) → 오늘(거래일) 값
 //   2순위: Yahoo Finance 일봉 (Google 에 값이 없을 때, 그리고 빠진 지난 날짜 채우기)
 //   과거 자료는 업로드한 CSV(Investing.com, source = 'CSV') — 그 날짜는 덮어쓰지 않습니다. 평일만, 날짜는 거래소 현지 날짜
@@ -121,7 +121,6 @@ Deno.serve(async (req) => {
       result[s.pair] = { ok: false, message: (e as Error).message };
     }
   }
-  if (backfill) return json({ ok: true, backfill, result: Object.fromEntries(Object.entries(result).map(([k, v]) => [k, { ...(v as object), saved: ((v as { saved?: string[] }).saved || []).length }])) });
   // ---- Yahoo 가 아닌 출처 (Google Finance 에 없는 지표) ----
   const save = async (pair: string, list: { date: string; close: number }[], source: string) => {
     const rows = list.filter((r) => r.close != null && Number.isFinite(r.close))
@@ -135,6 +134,23 @@ Deno.serve(async (req) => {
   const other = async (key: string, fn: () => Promise<string>) => {
     try { result[key] = { ok: true, saved: await fn() }; } catch (e) { result[key] = { ok: false, message: (e as Error).message }; }
   };
+  // 한국 국채 3년 · 10년 (네이버 금융), 단위 %. 평소엔 최근 10개, ?backfill=KR3Y|KR10Y 면 네이버에 있는 전체(약 3년)
+  const NAVER_BONDS: [string, string, string][] = [['KR3Y', 'KR3YT%3DRR', '국채 3년'], ['KR10Y', 'KR10YT%3DRR', '국채 10년']];
+  const naverBond = async ([pair, code, name]: [string, string, string], full: boolean) => {
+    let saved = 0;
+    for (let page = 1; page <= (full ? 60 : 1); page++) {
+      const r = await fetch(`https://m.stock.naver.com/front-api/marketIndex/prices?category=bond&reutersCode=${code}&page=${page}&pageSize=${full ? 60 : 10}`, { headers: UA });
+      const list = ((await r.json())?.result || []).map((x: { localTradedAt: string; closePrice: string }) => ({ date: x.localTradedAt.slice(0, 10), close: Number(x.closePrice) }));
+      if (!list.length) { if (page === 1) throw new Error(`네이버 ${name} 없음`); break; }
+      saved += await save(pair, list, 'NAVER');
+    }
+    return String(saved);
+  };
+  if (backfill) {
+    const nb = NAVER_BONDS.find((b) => b[0] === backfill);
+    if (nb) await other(nb[0], () => naverBond(nb, true));
+    return json({ ok: true, backfill, result: Object.fromEntries(Object.entries(result).map(([k, v]) => [k, { ...(v as object), saved: Array.isArray((v as { saved?: unknown }).saved) ? ((v as { saved: string[] }).saved).length : (v as { saved?: unknown }).saved }])) });
+  }
   const BROWSER = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36', Accept: 'application/json, text/plain, */*' };
 
   // 미국 국채금리: 미 재무부 공식 일별 금리(올해 CSV) → 10년 · 2년 · 장단기 금리차(10년 − 2년), 단위 %
@@ -172,13 +188,8 @@ Deno.serve(async (req) => {
     if (!list.length) throw new Error('도미넌스 자료 없음');
     return String(await save('BTC_DOM', list, 'UPBIT'));
   });
-  // 한국 국채 3년 (네이버 금융), 단위 %
-  await other('KR3Y', async () => {
-    const r = await fetch('https://m.stock.naver.com/front-api/marketIndex/prices?category=bond&reutersCode=KR3YT%3DRR&page=1&pageSize=10', { headers: UA });
-    const list = ((await r.json())?.result || []).map((x: { localTradedAt: string; closePrice: string }) => ({ date: x.localTradedAt.slice(0, 10), close: Number(x.closePrice) }));
-    if (!list.length) throw new Error('네이버 국채 3년 없음');
-    return String(await save('KR3Y', list, 'NAVER'));
-  });
+  // 한국 국채 3년 · 10년 (네이버 금융)
+  for (const b of NAVER_BONDS) await other(b[0], () => naverBond(b, false));
   // KB 선도아파트 50 지수 (월간, 2008-12~), 날짜 = 그 달 1일
   await other('KB_LEAD50', async () => {
     const r = await fetch('https://data-api.kbland.kr/bfmstat/weekMnthlyHuseTrnd/leadApt50Indx', { headers: UA });
