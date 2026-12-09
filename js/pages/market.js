@@ -148,15 +148,24 @@
   const saveBufPct = (m, v) => { try { v === 1 ? localStorage.removeItem(BUFP_KEY(m.id)) : localStorage.setItem(BUFP_KEY(m.id), String(v)); } catch (e) { /* 무시 */ } };
   const bufTxt = m => String(bufPct(m));
   const bufSigned = (m, sign) => (sign > 0 ? '+' : '−') + bufTxt(m) + '%';
-  const BUF_KEY = id => 'myAsset.market.buffer.' + id;
-  // 버퍼 표시 옵션 (차트마다, [⚙ 설정]의 '버퍼 표시옵션 표시'): 꺼 두면 차트 위 '±N% 버퍼' 체크박스가 없어지고 버퍼도 적용 안 함
-  //   정한 적 없으면 지금 버퍼를 켜 둔 차트만 표시
-  const BUFS_KEY = id => 'myAsset.market.bufferShow.' + id;
-  const bufRaw = m => { try { return localStorage.getItem(BUF_KEY(m.id)) === '1'; } catch (e) { return false; } };
-  function bufShown(m) { try { const s = localStorage.getItem(BUFS_KEY(m.id)); return s == null ? bufRaw(m) : s === '1'; } catch (e) { return false; } }
-  const saveBufShown = (m, on) => { try { localStorage.setItem(BUFS_KEY(m.id), on ? '1' : '0'); } catch (e) { /* 무시 */ } };
-  const bufOn = m => bufShown(m) && bufRaw(m);
-  const saveBuf = (m, on) => { try { on ? localStorage.setItem(BUF_KEY(m.id), '1') : localStorage.removeItem(BUF_KEY(m.id)); } catch (e) { /* 무시 */ } };
+  // 버퍼는 이동평균마다 켬 ([⚙ 설정]에서 이동평균 옆 '± 버퍼' 체크) → 버퍼를 켠 이동평균 key 목록
+  //   예전 방식(차트 위 '±N% 버퍼' 체크 하나로 모든 이동평균)을 켜 두었던 차트는, 그때 고른 이동평균 모두 버퍼 켠 것으로 이어받음
+  const BUFMA_KEY = id => 'myAsset.market.bufMa.' + id;
+  const OLD_BUF_KEY = id => 'myAsset.market.buffer.' + id, OLD_BUFS_KEY = id => 'myAsset.market.bufferShow.' + id;
+  function bufMas(m) {
+    try {
+      const s = localStorage.getItem(BUFMA_KEY(m.id));
+      if (s != null) { const a = JSON.parse(s); return Array.isArray(a) ? a : []; }
+      const oldOn = localStorage.getItem(OLD_BUF_KEY(m.id)) === '1' && localStorage.getItem(OLD_BUFS_KEY(m.id)) !== '0';
+      return oldOn ? maSelected(m).filter(k => k !== 'band') : [];
+    } catch (e) { return []; }
+  }
+  const saveBufMas = (m, list) => {
+    try {
+      localStorage.setItem(BUFMA_KEY(m.id), JSON.stringify(list));
+      localStorage.removeItem(OLD_BUF_KEY(m.id)); localStorage.removeItem(OLD_BUFS_KEY(m.id)); // 예전 저장값 정리
+    } catch (e) { /* 무시 */ }
+  };
   const bufAt = (v, sign, m) => (v == null ? null : v + sign * Math.abs(v) * bufPct(m) / 100);
 
   // n개 단순 이동평균. 앞쪽에 n개가 안 되는 날은 null
@@ -290,8 +299,10 @@
 
   // 이동평균 체크박스: 차트 오른쪽 위에 작게 고정
   function maPicker(m, sel) {
-    const box = (key, label, color) => `<label class="ma-pick"><input type="checkbox" data-ma="${key}" ${sel.includes(key) ? 'checked' : ''}><span class="ma-swatch" style="background:${color}"></span>${label}</label>`;
-    return `<div class="ma-picks"><button type="button" class="ma-cfg" data-ma-cfg title="이동평균 종류 고르기 · 원하는 기간과 색으로 추가">⚙ 설정</button>${!bufShown(m) ? '' : `<label class="ma-pick ma-buf" title="체크하면 이동평균마다 ±${bufTxt(m)}% 점선을 그리고, ${bufTxt(m)}% 넘게 벗어날 때만 빨간 테두리가 됩니다 · % 는 [⚙ 설정]에서 바꿈"><input type="checkbox" data-buf ${bufOn(m) ? 'checked' : ''}>±${bufTxt(m)}% 버퍼</label>`}<span class="ma-title">이동평균</span>
+    const bm = bufMas(m);
+    // 버퍼를 켠 이동평균은 이름 옆에 작게 '±N%' (버퍼 켜고 끄기는 [⚙ 설정]에서 이동평균마다)
+    const box = (key, label, color) => `<label class="ma-pick"><input type="checkbox" data-ma="${key}" ${sel.includes(key) ? 'checked' : ''}><span class="ma-swatch" style="background:${color}"></span>${label}${bm.includes(key) ? `<span class="ma-bufmark" title="±${bufTxt(m)}% 버퍼 켜짐 ([⚙ 설정]에서 바꿈)">±${bufTxt(m)}%</span>` : ''}</label>`;
+    return `<div class="ma-picks"><button type="button" class="ma-cfg" data-ma-cfg title="이동평균 종류 고르기 · 원하는 기간과 색으로 추가 · 이동평균마다 ±버퍼 켜기">⚙ 설정</button><span class="ma-title">이동평균</span>
       ${maOpts(m).filter(([k]) => sel.includes(k)).map(([k, l, , c]) => box(k, l, c)).join('')}
       ${m.band && sel.includes('band') ? box('band', '200일 ±1%', BAND) : ''}${sel.length ? '' : '<span class="muted">없음</span>'}</div>`;
   }
@@ -304,6 +315,7 @@
     let custom = maCustom(m);
     let sel = maSelected(m).filter(k => k === 'band' || maOpts(m).some(o => o[0] === k));
     let hidden = maHidden(m);
+    let bufs = bufMas(m); // 버퍼 켠 이동평균
     let colors = { ...maColors(m) }; // 색 바꾸기 (키 → #RRGGBB)
     const opts = () => colored(optsOf(custom, hidden), colors);
     const nextColor = () => MA_PALETTE.find(c => !opts().some(o => o[3].toLowerCase() === c)) || MA_PALETTE[custom.length % MA_PALETTE.length];
@@ -314,6 +326,7 @@
       const mine = custom.some(x => x[0] === k);
       return `<div class="ma-row"><label class="check"><input type="checkbox" data-k="${k}" ${sel.includes(k) ? 'checked' : ''}>
         <span class="ma-swatch" style="background:${c}"></span>${l} 평균${mine ? ' <span class="muted small">(추가)</span>' : ''}</label>
+        <label class="check ma-bufck" title="이 이동평균에 ±버퍼(아래 '버퍼 %')를 적용: 위아래 점선을 그리고, 버퍼 넘게 벗어날 때만 빨간 테두리"><input type="checkbox" data-bk="${k}" ${bufs.includes(k) ? 'checked' : ''}>± 버퍼</label>
         <span class="ma-row-r"><input type="color" class="ma-col" data-color="${k}" value="${c}" title="선 색 고르기">${wSel(k)}<button type="button" class="btn btn-sm btn-ghost-danger" data-del="${k}" title="이 차트에서 이 이동평균을 지웁니다">삭제</button></span></div>`;
     }).join('') + (m.band ? `<div class="ma-row"><label class="check"><input type="checkbox" data-k="band" ${sel.includes('band') ? 'checked' : ''}>
         <span class="ma-swatch" style="background:${BAND}"></span>200일 ±1% 띠</label><span class="ma-row-r">${wSel('band')}</span></div>` : '')
@@ -335,17 +348,16 @@
         <div class="field"><label>버퍼 %</label>
           <div class="toolbar">
             <span>±</span><input type="text" id="ma-bufp" inputmode="decimal" value="${bufTxt(m)}" style="width:80px" autocomplete="off" title="0.1 ~ 50 (소수점 가능, 예: 0.5)"><span>%</span>
-            <label class="check" title="체크하면 차트 위에 '±N% 버퍼' 체크박스를 보여 줍니다. 체크하지 않으면 그 체크박스를 없애고 버퍼도 적용하지 않습니다"><input type="checkbox" id="ma-bufon" ${bufShown(m) ? 'checked' : ''}> 버퍼 표시옵션 표시</label>
           </div>
-          <div class="small muted">이동평균마다 ±이 % 위치에 점선을 그리고, 빨간 테두리도 이 % 넘게 벗어날 때만 켜집니다 (이 차트에만 적용).</div></div>
+          <div class="small muted">위 목록에서 '± 버퍼'를 체크한 이동평균만, ±이 % 위치에 점선을 그리고 빨간 테두리도 이 % 넘게 벗어날 때만 켜집니다 (이 차트에만 적용).</div></div>
         <div class="notice" id="ma-err" hidden></div></div>`,
       buttons: [{ label: '취소' }, {
         label: '적용', kind: 'primary', onClick: api => {
           const bp = Number(api.body.querySelector('#ma-bufp').value.replace(/[%\s,]/g, ''));
           if (!(bp >= 0.1 && bp <= 50)) return err('버퍼 %는 0.1 ~ 50 사이 숫자로 입력하세요 (예: 0.5).');
           saveBufPct(m, Math.round(bp * 100) / 100);
-          saveBufShown(m, api.body.querySelector('#ma-bufon').checked); // 안 하면 차트 위 버퍼 체크박스를 없앰 (켜 둔 상태는 기억, 다시 표시하면 그대로)
           sel =[...api.body.querySelectorAll('[data-k]:checked')].map(x => x.dataset.k);
+          saveBufMas(m, [...api.body.querySelectorAll('[data-bk]:checked')].map(x => x.dataset.bk)); // 이동평균마다 버퍼 켜기
           saveMaCustom(m, custom);
           saveMaHidden(m, hidden);
           saveMa(m, sel);
@@ -364,6 +376,7 @@
     const redraw = () => {
       body.querySelectorAll('[data-w]').forEach(x => { if (x.value) widths[x.dataset.w] = Number(x.value); else delete widths[x.dataset.w]; }); // 다시 그려도 고른 두께 유지
       sel = [...body.querySelectorAll('[data-k]:checked')].map(x => x.dataset.k).concat(sel.filter(k => !body.querySelector(`[data-k="${k}"]`)));
+      bufs = [...body.querySelectorAll('[data-bk]:checked')].map(x => x.dataset.bk).concat(bufs.filter(k => !body.querySelector(`[data-bk="${k}"]`))); // 다시 그려도 버퍼 체크 유지
       body.querySelector('#ma-list').innerHTML = list();
       bindDel();
     };
@@ -371,7 +384,10 @@
       const k = b.dataset.del;
       if (custom.some(x => x[0] === k)) custom = custom.filter(x => x[0] !== k); else if (!hidden.includes(k)) hidden = [...hidden, k]; // 기본 이동평균은 숨김 목록으로
       sel = sel.filter(x => x !== k);
-      body.querySelector(`[data-k="${b.dataset.del}"]`).checked = false; redraw();
+      bufs = bufs.filter(x => x !== k);
+      body.querySelector(`[data-k="${b.dataset.del}"]`).checked = false;
+      const bk = body.querySelector(`[data-bk="${b.dataset.del}"]`); if (bk) bk.checked = false;
+      redraw();
     });
     bindDel();
     // 선 색 고르기: 바로 옆 색 표시도 같이 바뀜 (적용을 눌러야 저장)
@@ -459,8 +475,12 @@
     const firstDate = data.map(d => d.hist[0] && d.hist[0].date).filter(Boolean).sort()[0] || m.since; // 실제로 저장된 가장 오래된 날짜
     // 체크한 이동평균마다 현재 값이 기준선에서 몇 %, 몇 포인트 떨어져 있는지
     //   버퍼를 켜면 경고 쪽 버퍼선(−N%, alertAbove 지표는 +N%), 끄면 이동평균 자체
-    const bufSide = m.alertAbove ? 1 : -1, bOn = bufOn(m);
-    const bufInfo = data.flatMap(({ s, hist, cur }) => (!cur || !hist.length ? [] : maOpts(m).filter(o => sel.includes(o[0])).map(([k, l, , color]) => {
+    //   버퍼는 이동평균마다 ([⚙ 설정]에서 '± 버퍼' 체크한 것만)
+    const bufSide = m.alertAbove ? 1 : -1, bm = bufMas(m);
+    const shownMa = maOpts(m).filter(o => sel.includes(o[0]));
+    const nBuf = shownMa.filter(o => bm.includes(o[0])).length;
+    const bufInfo = data.flatMap(({ s, hist, cur }) => (!cur || !hist.length ? [] : shownMa.map(([k, l, , color]) => {
+      const bOn = bm.includes(k);
       const mv = maValues(hist, k, m)[hist.length - 1];
       const line = bOn ? bufAt(mv, bufSide, m) : mv;
       if (line == null) return '';
@@ -471,16 +491,17 @@
     box.innerHTML = `<div class="mkt-hd"><h3 class="sec-sub" style="margin:0">${m.title}</h3>
         <div class="seg seg-sm" role="group" aria-label="이 차트의 기간" title="이 차트만 기간을 바꿉니다 (위쪽 기간 버튼을 누르면 모든 차트가 다시 같은 기간)">${CHART_PERIODS.map(([k, l]) => `<button type="button" data-cp="${k}" class="${k === p[0] ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       ${stats}
-      ${bufInfo.length ? `<div class="buf-info"><span class="buf-t">${bOn ? '버퍼 기준까지' : '이동평균까지'}</span>${bufInfo.join('')}</div>` : ''}
+      ${bufInfo.length ? `<div class="buf-info"><span class="buf-t">${!nBuf ? '이동평균까지' : nBuf === shownMa.length ? '버퍼 기준까지' : '기준선까지'}</span>${bufInfo.join('')}</div>` : ''}
       <div class="chart-box ma-chart" style="height:300px">${maPicker(m, sel)}<canvas id="ch-${m.id}"></canvas></div>
       <p class="small muted" style="margin:6px 0 0">${m.quarterly ? `분기 자료 (${firstDate}부터 저장, 분기마다 자동 추가, 날짜 = 분기 마지막 달) · n일 이동평균 = 최근 n개 분기 평균` : m.monthly ? `월간 자료 (${firstDate}부터 저장, 매달 자동 추가) · n일 이동평균 = 최근 n개월 평균` : `일별 종가 (${firstDate}부터 저장, ${m.everyDay ? '매일' : '평일마다'} 자동 추가) · n일 = 최근 n${m.everyDay ? '일' : '거래일'} 평균 (${unit} 기준)`} · 1년·3년·5년 = 날짜마다 그 날부터 그 기간 전까지의 평균 · 자료가 기간보다 짧은 날은 그리지 않음${m.series.length > 1 ? `· ${m.series[1].label} 이동평균은 짧은 점선` : ''}${m.zero ? ' · 회색 점선 = 0' : ''}</p>`;
     // 경고: 현재 값이 체크한 이동평균선(가장 최근 값) 아래이면 카드 테두리를 빨갛게 표시 (alertAbove 지표는 위일 때)
     //   버퍼를 켜면 이동평균 −N%(alertAbove 지표는 +N%) 선을 넘을 때만
-    const below = [], buf = bufOn(m);
+    const below = [];
     data.forEach(({ s, hist, cur }) => {
       if (!cur || !hist.length) return;
       if (m.alertWhen) { const msg = m.alertWhen(cur.v); if (msg) below.push(msg); return; } // 이동평균 대신 정해진 조건으로만 빨간 테두리
-      maOpts(m).filter(o => sel.includes(o[0])).forEach(([k, l]) => {
+      shownMa.forEach(([k, l]) => {
+        const buf = bm.includes(k);
         const v0 = maValues(hist, k, m)[hist.length - 1];
         const v = buf ? bufAt(v0, m.alertAbove ? 1 : -1, m) : v0;
         if (v != null && (m.alertAbove ? cur.v > v : cur.v < v)) below.push(`${m.series.length > 1 ? s.label + ' ' : ''}현재 ${m.fmt(cur.v)} ${m.alertAbove ? '>' : '<'} ${l} 평균${buf ? ' ' + bufSigned(m, m.alertAbove ? 1 : -1) : ''} ${m.fmt(v)}`);
@@ -493,7 +514,6 @@
       saveMa(m, next);
       marketPanel(m, pTop);
     });
-    const bufCb = box.querySelector('[data-buf]'); if (bufCb) bufCb.onchange = e => { saveBuf(m, e.target.checked); marketPanel(m, pTop); };
     box.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => {
       setChartPeriod(m, b.dataset.cp);
       marketPanel(m, pTop);
@@ -516,7 +536,7 @@
         datasets.push({ label: `${multi ? s.label + ' ' : ''}${l} 평균`, data: onLabels(hist, mv), borderColor: color, borderWidth: maWidth(m, k, 1.4),
           borderDash: si > 0 ? [2, 3] : (k[0] === 'y' ? [6, 4] : []), pointRadius: 0, tension: 0.1, spanGaps: true });
         // 버퍼 점선 (같은 색, 가늘게). 범례에는 넣지 않고 툴팁에만 보임
-        if (buf) [[bufSigned(m, 1), 1], [bufSigned(m, -1), -1]].forEach(([t, sg]) => datasets.push({ label: '', bufLabel: `${multi ? s.label + ' ' : ''}${l} ${t}`, data: onLabels(hist, mv.map(v => bufAt(v, sg, m))),
+        if (bm.includes(k)) [[bufSigned(m, 1), 1], [bufSigned(m, -1), -1]].forEach(([t, sg]) => datasets.push({ label: '', bufLabel: `${multi ? s.label + ' ' : ''}${l} ${t}`, data: onLabels(hist, mv.map(v => bufAt(v, sg, m))),
           borderColor: color + '99', borderWidth: 1, borderDash: [2, 3], pointRadius: 0, tension: 0.1, spanGaps: true }));
       });
       if (m.band && sel.includes('band')) {
