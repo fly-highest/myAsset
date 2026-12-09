@@ -9,6 +9,7 @@
   try { const s = localStorage.getItem(FX_KEY); if (s === 'MAX' || FX_PERIODS.some(p => p[0] === s)) fxPeriod = s; } catch (e) { /* 무시 */ }
   const dec2 = v => Number(v).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const fx2 = v => '₩' + dec2(v);
+  const r1 = v => +(+v).toFixed(1); // 축 눈금: 소수점 한 자리까지 (3.6000000000000005 → 3.6)
   const usd = v => '$' + dec2(v), usdTick = v => '$' + Number(v).toLocaleString('ko-KR');
   // 선 색은 모든 차트에서 같게: 종가 = 파랑(두 번째 지표 = 검정), 이동평균은 종류마다 같은 색 (50일 = 주황, 200일 = 빨강 …)
   const PRICE = '#2457d6', PRICE2 = '#111827', BAND = '#fca5a5';
@@ -26,7 +27,7 @@
     // CNN 공포·탐욕 지수 (미국 주식, 0~100): 0~25 극단적 공포 · 25~45 공포 · 45~55 중립 · 55~75 탐욕 · 75~100 극단적 탐욕
     // 2011-01 ~ 2021-01 은 사용자가 올린 CSV, 그 뒤는 CNN (CNN 의 2021-01-21 이전 값은 50 고정 자리 채움이라 쓰지 않음)
     // alertWhen: 이동평균과 상관없이 75 이상(극단적 탐욕)일 때만 빨간 테두리
-    { id: 'fng', title: 'CNN 공포·탐욕 지수 (미국 주식, 0~100) · 낮을수록 공포, 높을수록 탐욕 · 75 이상(극단적 탐욕)일 때만 빨간 테두리', fmt: v => Number(v).toFixed(1), tick: v => v, since: '2011-01-03', ma: ['n50'],
+    { id: 'fng', title: 'CNN 공포·탐욕 지수 (미국 주식, 0~100) · 낮을수록 공포, 높을수록 탐욕 · 75 이상(극단적 탐욕)일 때만 빨간 테두리', fmt: v => Number(v).toFixed(1), tick: v => r1(v), since: '2011-01-03', ma: ['n50'],
       alertWhen: v => (v >= 75 ? `극단적 탐욕: 현재 ${Number(v).toFixed(1)} ≥ 75` : null),
       grade: fngGrade, gradeNote: '기준: 0~25 미만 극단적 공포 · 25~45 미만 공포 · 45~55 미만 중립 · 55~75 미만 탐욕 · 75 이상 극단적 탐욕',
       series: [{ pair: 'FNG', label: '공포·탐욕', color: PRICE }] },
@@ -46,25 +47,25 @@
     { id: 'oil', alertAbove: true, title: '국제 유가 (WTI · 브렌트유, 달러/배럴)', fmt: usd, tick: usdTick, since: '2016-10-10', ma: ['y1'],
       series: [{ pair: 'WTI', label: 'WTI유', color: PRICE }, { pair: 'BRENT', label: '브렌트유', color: PRICE2 }] },
     // 금리·스프레드는 '현재 − 평균'을 %가 아니라 차이(%p)로 보여 줌 (diffAbs)
-    { id: 'ust', alertAbove: true, title: '미국 국채금리 (10년 · 2년, %)', fmt: pctFmt, tick: v => v + '%', since: '2016-10-11', ma: [], diffAbs: true, unitSrc: '미 재무부 공식 금리',
+    { id: 'ust', alertAbove: true, title: '미국 국채금리 (10년 · 2년, %)', fmt: pctFmt, tick: v => r1(v) + '%', since: '2016-10-11', ma: [], diffAbs: true, unitSrc: '미 재무부 공식 금리',
       series: [{ pair: 'UST10Y', label: '10년물', color: PRICE }, { pair: 'UST2Y', label: '2년물', color: PRICE2 }] },
-    { id: 'spread', title: '장단기 금리차 (미국 10년 − 2년, %p) · 0 아래 = 금리 역전(경기침체 신호)', fmt: ppFmt, tick: v => v + '%p', since: '2016-10-11', ma: [], diffAbs: true, zero: true,
+    { id: 'spread', title: '장단기 금리차 (미국 10년 − 2년, %p) · 0 아래 = 금리 역전(경기침체 신호)', fmt: ppFmt, tick: v => r1(v) + '%p', since: '2016-10-11', ma: [], diffAbs: true, zero: true,
       series: [{ pair: 'UST10Y2Y', label: '10년 − 2년', color: PRICE }] },
-    { id: 'kimchi', alertAbove: true, title: '김치 프리미엄 (비트코인, %) · 업비트 원화 시세 ÷ (달러 시세 × 환율) − 1', fmt: ppFmt, tick: v => v + '%', since: '2017-09-25', ma: ['n20'], diffAbs: true, zero: true, everyDay: true,
+    { id: 'kimchi', alertAbove: true, title: '김치 프리미엄 (비트코인, %) · 업비트 원화 시세 ÷ (달러 시세 × 환율) − 1', fmt: ppFmt, tick: v => r1(v) + '%', since: '2017-09-25', ma: ['n20'], diffAbs: true, zero: true, everyDay: true,
       series: [{ pair: 'KIMCHI', label: '김치 프리미엄', color: PRICE, derive: kimchiHistory }] },
     // 비트코인 도미넌스: 업비트 데이터랩 기준 (업비트가 정한 코인 범위의 시가총액 중 비트코인 비중) — 코인게코·TradingView 와 숫자가 다름
-    { id: 'btcdom', title: '비트코인 도미넌스 (%, 업비트 데이터랩 기준) · 코인 시가총액 중 비트코인 비중', fmt: pctFmt, tick: v => v + '%', since: '2017-10-01', ma: ['n50', 'n200'], diffAbs: true, everyDay: true,
+    { id: 'btcdom', title: '비트코인 도미넌스 (%, 업비트 데이터랩 기준) · 코인 시가총액 중 비트코인 비중', fmt: pctFmt, tick: v => r1(v) + '%', since: '2017-10-01', ma: ['n50', 'n200'], diffAbs: true, everyDay: true,
       series: [{ pair: 'BTC_DOM', label: '도미넌스', color: PRICE }] },
     { id: 'cugold', title: '구리 / 금 가격 비율 (×1000) · 오르면 경기 기대, 내리면 안전자산 선호', fmt: v => Number(v).toFixed(3), tick: v => Number(v).toFixed(2), since: '2016-10-11', ma: ['n200'],
       series: [{ pair: 'CUGOLD', label: '구리/금', color: PRICE, derive: copperGoldHistory }] },
     { id: 'ausilver', title: '금 / 은 가격 비율 · 금 1온스로 살 수 있는 은의 온스 · 높으면 은이 상대적으로 쌈', fmt: dec2, tick: v => Number(v).toFixed(0), since: '2000-08-30', ma: ['n200'],
       series: [{ pair: 'AUAG', label: '금/은', color: PRICE, derive: goldSilverHistory }] },
-    { id: 'kr3y', alertAbove: true, title: '한국 국채 3년 (%)', fmt: pctFmt, tick: v => v + '%', since: '2023-10-11', ma: [], diffAbs: true,
+    { id: 'kr3y', alertAbove: true, title: '한국 국채 3년 (%)', fmt: pctFmt, tick: v => r1(v) + '%', since: '2023-10-11', ma: [], diffAbs: true,
       series: [{ pair: 'KR3Y', label: '국채 3년', color: PRICE }] },
     { id: 'kb50', title: 'KB 선도아파트 50 지수 (월간, 2008-12~)', fmt: dec2, tick: v => Number(v).toLocaleString('ko-KR'), since: '2008-12', ma: ['y1'], monthly: true,
       series: [{ pair: 'KB_LEAD50', label: 'KB 선도50', color: PRICE }] },
     // PIR = 아파트 가격 ÷ 연소득 (KB 아파트담보대출 기준, 중간값) → 소득을 한 푼도 안 쓰고 몇 년 모아야 집을 사는지
-    { id: 'pir', title: '소득 대비 주택가격 PIR (KB 아파트담보대출, 배 · 분기, 2008~) · 연소득을 몇 년 모아야 아파트를 사는지', fmt: v => dec2(v) + '배', tick: v => v + '배', since: '2008-03', ma: [], monthly: true, quarterly: true,
+    { id: 'pir', title: '소득 대비 주택가격 PIR (KB 아파트담보대출, 배 · 분기, 2008~) · 연소득을 몇 년 모아야 아파트를 사는지', fmt: v => dec2(v) + '배', tick: v => r1(v) + '배', since: '2008-03', ma: [], monthly: true, quarterly: true,
       series: [{ pair: 'KB_PIR_SEOUL', label: '서울', color: PRICE }, { pair: 'KB_PIR_GG', label: '경기', color: PRICE2 }] }
   ];
   // CNN 공포·탐욕 등급 (CNN 이 붙인 등급과 같은 경계: 25 · 45 · 55 · 75)
