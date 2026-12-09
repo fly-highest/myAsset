@@ -12,7 +12,7 @@
   const r1 = v => +(+v).toFixed(1); // 축 눈금: 소수점 한 자리까지 (3.6000000000000005 → 3.6)
   const usd = v => '$' + dec2(v), usdTick = v => '$' + Number(v).toLocaleString('ko-KR');
   // 선 색은 모든 차트에서 같게: 종가 = 파랑(두 번째 지표 = 검정), 이동평균은 종류마다 같은 색 (50일 = 주황, 200일 = 빨강 …)
-  const PRICE = '#2457d6', PRICE2 = '#111827', BAND = '#fca5a5';
+  const PRICE = '#2457d6', PRICE2 = '#0d9488', BAND = '#fca5a5'; // 두 번째 지표: 예전 검정은 나이트 모드에서 안 보여 청록으로
   // ma: 처음 체크되어 있는 이동평균 (사용자가 바꾸면 이 브라우저에 기억)
   const MARKETS = [
     { id: 'qqq', sma: true, band: true, title: 'QQQ (나스닥100 ETF)', fmt: usd, tick: usdTick, since: '2016-10-10', ma: ['n50', 'n200', 'band'],
@@ -133,6 +133,11 @@
   const MACOL_KEY = id => 'myAsset.market.maColor.' + id;
   function maColors(m) { try { const s = JSON.parse(localStorage.getItem(MACOL_KEY(m.id))); if (s && typeof s === 'object') return s; } catch (e) { /* 무시 */ } return {}; }
   const saveMaColors = (m, c) => { try { localStorage.setItem(MACOL_KEY(m.id), JSON.stringify(c)); } catch (e) { /* 무시 */ } };
+  // 현재값(종가) 선 색 바꾸기 (차트마다, 지표 pair → #RRGGBB). 정하지 않으면 기본 색 (첫 지표 파랑, 두 번째 청록)
+  const PCOL_KEY = id => 'myAsset.market.priceColor.' + id;
+  function priceColors(m) { try { const s = JSON.parse(localStorage.getItem(PCOL_KEY(m.id))); if (s && typeof s === 'object') return s; } catch (e) { /* 무시 */ } return {}; }
+  const savePriceColors = (m, c) => { try { Object.keys(c).length ? localStorage.setItem(PCOL_KEY(m.id), JSON.stringify(c)) : localStorage.removeItem(PCOL_KEY(m.id)); } catch (e) { /* 무시 */ } };
+  const seriesColor = (m, s) => { const c = priceColors(m)[s.pair]; return /^#[0-9a-f]{6}$/i.test(c || '') ? c : s.color; };
   const colored = (list, colors) => list.map(o => (/^#[0-9a-f]{6}$/i.test(colors[o[0]] || '') ? [o[0], o[1], o[2], colors[o[0]]] : o));
   const maOpts = m => colored(optsOf(maCustom(m), maHidden(m)), maColors(m));
   // 이동평균 선 두께 (차트마다, 키별 1~10). 정하지 않은 선은 기본 두께
@@ -333,9 +338,12 @@
       + (hidden.length ? `<div class="ma-row"><button type="button" class="btn btn-sm" data-restore title="지운 기본 이동평균(${hidden.map(k => (MA_OPTS.find(o => o[0] === k) || [k, k])[1]).join(', ')})을 목록에 다시 넣습니다">기본 이동평균 되살리기 (${hidden.length}개)</button></div>` : '');
     const color0 = nextColor();
     const dlg = App.modal({
-      title: `이동평균 설정 — ${esc(m.title.split(' · ')[0])}`,
+      title: `이동평균 설정 — ${esc(shortTitle(m))}`,
       body: `<div class="form">
         <div class="small muted">체크한 이동평균을 차트에 그립니다. 일 = 최근 n개 자료(거래일) 평균, 개월·년 = 날짜마다 그 기간 전까지의 평균.</div>
+        <div class="field"><label>현재값 선 색</label>
+          ${m.series.map(s => `<div class="ma-row"><span class="check"><span class="ma-swatch" data-psw="${esc(s.pair)}" style="background:${seriesColor(m, s)}"></span>${esc(s.label)} (현재값)</span>
+            <span class="ma-row-r"><input type="color" class="ma-col" data-pcol="${esc(s.pair)}" data-def="${s.color}" value="${seriesColor(m, s)}" title="선 색 고르기"><button type="button" class="btn btn-sm" data-pdef="${esc(s.pair)}" title="기본 색으로 되돌리기">기본 색</button></span></div>`).join('')}</div>
         <div id="ma-list" class="ma-list">${list()}</div>
         <div class="field"><label>이동평균 추가</label>
           <div class="toolbar">
@@ -366,6 +374,9 @@
           saveMaWidths(m, widths);
           Object.keys(colors).forEach(k => { if (!opts().some(o => o[0] === k)) delete colors[k]; }); // 지운 이동평균의 색은 정리
           saveMaColors(m, colors);
+          const pc = {};
+          api.body.querySelectorAll('[data-pcol]').forEach(x => { if (x.value.toLowerCase() !== x.dataset.def.toLowerCase()) pc[x.dataset.pcol] = x.value; }); // 기본 색과 같으면 저장 안 함
+          savePriceColors(m, pc);
           api.close();
           done();
         }
@@ -391,6 +402,10 @@
     });
     bindDel();
     // 선 색 고르기: 바로 옆 색 표시도 같이 바뀜 (적용을 눌러야 저장)
+    // 현재값 선 색: 옆 색 표시도 같이 바뀜, [기본 색]은 원래 색으로 (적용을 눌러야 저장)
+    const setP = (pair, c) => { const inp = body.querySelector(`[data-pcol="${pair}"]`); if (c) inp.value = c; const sw = body.querySelector(`[data-psw="${pair}"]`); if (sw) sw.style.background = inp.value; };
+    body.querySelectorAll('[data-pcol]').forEach(x => x.addEventListener('input', () => setP(x.dataset.pcol)));
+    body.querySelectorAll('[data-pdef]').forEach(b => b.onclick = () => { const inp = body.querySelector(`[data-pcol="${b.dataset.pdef}"]`); setP(b.dataset.pdef, inp.dataset.def); });
     body.addEventListener('input', e => { const ci = e.target.closest('[data-color]'); if (!ci) return; colors[ci.dataset.color] = ci.value; const sw = ci.closest('.ma-row').querySelector('.ma-swatch'); if (sw) sw.style.background = ci.value; });
     // [기본 이동평균 되살리기]: 지운 기본 이동평균을 목록에 다시 넣음 (체크는 꺼진 채로)
     body.addEventListener('click', e => { if (e.target.closest('[data-restore]')) { hidden = []; redraw(); } });
@@ -460,7 +475,7 @@
       const chg = cur && prevRow ? (m.diffAbs ? cur.v - prevRow.close : pct(cur.v, prevRow.close)) : null;
       const diff = c.avg && cur ? (m.diffAbs ? cur.v - c.avg : pct(cur.v, c.avg)) : null;
       return `<div class="fx-stats four">
-        <div><div class="stat-t"><span class="dot" style="background:${s.color}"></span>${name}현재</div><div class="stat-v">${cur ? m.fmt(cur.v) : '—'}${cur && m.grade ? ` <span class="grade">${m.grade(cur.v)}</span>` : ''}</div>
+        <div><div class="stat-t"><span class="dot" style="background:${seriesColor(m, s)}"></span>${name}현재</div><div class="stat-v">${cur ? m.fmt(cur.v) : '—'}${cur && m.grade ? ` <span class="grade">${m.grade(cur.v)}</span>` : ''}</div>
           <div class="stat-sub">${cur ? cur.note : '데이터 없음'}</div>${m.gradeNote ? `<div class="stat-sub">${m.gradeNote}</div>` : ''}</div>
         <div><div class="stat-t">${name}${unitStep} 대비</div><div class="stat-v">${chg == null ? '—' : `<span class="${Fmt.cls(chg, 'PCT')}">${m.diffAbs ? pp(chg) : `${Fmt.pct(chg)} <span class="chg-abs">(${signed(cur.v - prevRow.close)}${m.fmt(Math.abs(cur.v - prevRow.close))})</span>`}</span>`}</div>
           <div class="stat-sub">${chg == null ? '' : `${prevRow.date} ${m.fmt(prevRow.close)}에서`}</div></div>
@@ -527,10 +542,10 @@
     const datasets = [];
     data.forEach(({ s, hist, c }, si) => {
       const multi = m.series.length > 1;
-      datasets.push({ label: s.label, data: onLabels(hist, hist.map(r => r.close)), borderColor: s.color, backgroundColor: s.color, borderWidth: 1.8, pointRadius: labels.length <= 31 ? 2 : 0, tension: 0.1, spanGaps: true });
+      datasets.push({ label: s.label, data: onLabels(hist, hist.map(r => r.close)), borderColor: seriesColor(m, s), backgroundColor: seriesColor(m, s), borderWidth: 1.8, pointRadius: labels.length <= 31 ? 2 : 0, tension: 0.1, spanGaps: true });
       // 선택 기간 안의 최고 · 최저 지점 표시 (값 · 날짜는 EXTREME_LABELS 플러그인이 글자로 그림)
       if (c.hiRow && c.loRow) datasets.push({ label: '', data: labels.map(d => (d === c.hiRow.date ? c.hiRow.close : d === c.loRow.date ? c.loRow.close : null)), showLine: false,
-        pointRadius: 4, pointHoverRadius: 4, pointBackgroundColor: '#fff', pointBorderColor: s.color, pointBorderWidth: 2, extremes: { hi: c.hiRow, lo: c.loRow, multi: m.series.length > 1 ? s.label + ' ' : '' } });
+        pointRadius: 4, pointHoverRadius: 4, pointBackgroundColor: '#fff', pointBorderColor: seriesColor(m, s), pointBorderWidth: 2, extremes: { hi: c.hiRow, lo: c.loRow, multi: m.series.length > 1 ? s.label + ' ' : '' } });
       maOpts(m).filter(o => sel.includes(o[0])).forEach(([k, l, , color]) => {
         const mv = maValues(hist, k, m);
         datasets.push({ label: `${multi ? s.label + ' ' : ''}${l} 평균`, data: onLabels(hist, mv), borderColor: color, borderWidth: maWidth(m, k, 1.4),
