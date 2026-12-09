@@ -202,26 +202,66 @@
     }
     return t;
   };
+  // 표시 순서: 차트 id 목록 (이 브라우저에 기억). 목록에 없는 차트(새로 생긴 차트)는 기본 순서대로 맨 뒤에
+  const ORDER_KEY = 'myAsset.market.chartOrder';
+  function orderedMarkets() {
+    let ids = [];
+    try { const s = JSON.parse(localStorage.getItem(ORDER_KEY) || '[]'); if (Array.isArray(s)) ids = s; } catch (e) { /* 무시 */ }
+    const byId = Object.fromEntries(MARKETS.map(m => [m.id, m]));
+    const list = ids.filter(id => byId[id]).map(id => byId[id]);
+    return [...list, ...MARKETS.filter(m => !list.includes(m))];
+  }
+  function saveOrder(ids) {
+    try { ids.join() === MARKETS.map(m => m.id).join() ? localStorage.removeItem(ORDER_KEY) : localStorage.setItem(ORDER_KEY, JSON.stringify(ids)); } catch (e) { /* 무시 */ }
+  }
   function chartPickDialog() {
     const hid = hiddenCharts();
+    const row = m => `<div class="cp-row" draggable="true" data-row="${m.id}">
+        <span class="cp-grip" title="끌어서 순서 바꾸기">⠿</span>
+        <label class="check"><input type="checkbox" data-cid="${m.id}" ${hid.includes(m.id) ? '' : 'checked'}> ${esc(shortTitle(m))}</label>
+        <span class="cp-mv"><button type="button" class="btn btn-sm" data-mv="-1" title="위로">▲</button><button type="button" class="btn btn-sm" data-mv="1" title="아래로">▼</button></span></div>`;
     const dlg = App.modal({
-      title: '표시할 차트 선택',
+      title: '표시할 차트 · 순서 선택',
       body: `<div class="form">
-        <div class="small muted">체크한 차트만 아래에 보여 줍니다 (이 브라우저에 기억).</div>
-        <div class="toolbar"><button type="button" class="btn btn-sm" data-all="1">전체 선택</button><button type="button" class="btn btn-sm" data-all="0">전체 해제</button></div>
-        <div class="chart-pick-list">${MARKETS.map(m => `<label class="check"><input type="checkbox" data-cid="${m.id}" ${hid.includes(m.id) ? '' : 'checked'}> ${esc(shortTitle(m))}</label>`).join('')}</div>
+        <div class="small muted">체크한 차트만 아래에 보여 줍니다. ▲▼ 버튼이나 왼쪽 ⠿ 를 끌어서 표시 순서를 바꿉니다 (이 브라우저에 기억).</div>
+        <div class="toolbar"><button type="button" class="btn btn-sm" data-all="1">전체 선택</button><button type="button" class="btn btn-sm" data-all="0">전체 해제</button><button type="button" class="btn btn-sm" data-reset title="처음 순서로 되돌립니다 (체크 상태는 그대로)">기본 순서</button></div>
+        <div class="chart-pick-list" id="cp-list">${orderedMarkets().map(row).join('')}</div>
         <div class="notice" id="cp-err" hidden></div></div>`,
       buttons: [{ label: '취소' }, {
         label: '적용', kind: 'primary', onClick: api => {
           const boxes = [...api.body.querySelectorAll('[data-cid]')];
           if (!boxes.some(b => b.checked)) { const e = api.body.querySelector('#cp-err'); e.hidden = false; e.textContent = '차트를 1개 이상 고르세요.'; return; }
           saveHiddenCharts(boxes.filter(b => !b.checked).map(b => b.dataset.cid));
+          saveOrder([...api.body.querySelectorAll('[data-row]')].map(r => r.dataset.row));
           api.close();
           render();
         }
       }]
     });
-    dlg.body.querySelectorAll('[data-all]').forEach(b => b.onclick = () => dlg.body.querySelectorAll('[data-cid]').forEach(x => { x.checked = b.dataset.all === '1'; }));
+    const body = dlg.body, listEl = body.querySelector('#cp-list');
+    body.querySelectorAll('[data-all]').forEach(b => b.onclick = () => body.querySelectorAll('[data-cid]').forEach(x => { x.checked = b.dataset.all === '1'; }));
+    body.querySelector('[data-reset]').onclick = () => MARKETS.forEach(m => listEl.appendChild(listEl.querySelector(`[data-row="${m.id}"]`)));
+    // ▲▼: 한 칸씩 이동
+    listEl.addEventListener('click', e => {
+      const b = e.target.closest('[data-mv]');
+      if (!b) return;
+      const r = b.closest('.cp-row');
+      if (b.dataset.mv === '-1' && r.previousElementSibling) listEl.insertBefore(r, r.previousElementSibling);
+      if (b.dataset.mv === '1' && r.nextElementSibling) listEl.insertBefore(r.nextElementSibling, r);
+      r.classList.add('moved'); setTimeout(() => r.classList.remove('moved'), 400);
+    });
+    // 끌어서 놓기
+    let drag = null;
+    listEl.addEventListener('dragstart', e => { drag = e.target.closest('.cp-row'); if (drag) { drag.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; } });
+    listEl.addEventListener('dragend', () => { if (drag) drag.classList.remove('dragging'); drag = null; });
+    listEl.addEventListener('dragover', e => {
+      if (!drag) return;
+      e.preventDefault();
+      const over = e.target.closest('.cp-row');
+      if (!over || over === drag) return;
+      const rect = over.getBoundingClientRect();
+      listEl.insertBefore(drag, e.clientY > rect.top + rect.height / 2 ? over.nextElementSibling : over);
+    });
   }
 
   async function marketSection() {
@@ -229,7 +269,7 @@
     if (!el) return;
     const p = CHART_PERIODS.find(x => x[0] === fxPeriod); // 위쪽 버튼도 1주~10년 + 최대
     const hid = hiddenCharts();
-    const shown = MARKETS.filter(m => !hid.includes(m.id));
+    const shown = orderedMarkets().filter(m => !hid.includes(m.id));
     el.innerHTML = `
       <div class="sec-hd"><h2>지표별 추이 <span class="muted small">· 주식 · 공포·탐욕 · 금·비트코인 · 변동성 · 환율·달러 · 유가 · 금리 · 김치 프리미엄 · BTC 도미넌스 · 구리/금 · 금/은 · KB 선도50 · PIR</span></h2>
         <div class="seg" role="group" aria-label="평균 기간">${CHART_PERIODS.map(([k, l]) => `<button type="button" data-fxp="${k}" class="${k === fxPeriod ? 'on' : ''}">${l}</button>`).join('')}</div></div>
