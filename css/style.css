@@ -440,3 +440,7 @@ textarea:focus { outline: 2px solid #b8c9f7; border-color: var(--primary); }
 .line-pick .line-sw { display: inline-block; width: 14px; height: 3px; border-radius: 2px; background: var(--c); }
 .line-pick input:not(:checked) ~ .line-sw { opacity: .35; }
 .line-picks .btn { margin-left: 2px; }
+
+/* 시장 지표: [차트 선택] 팝업의 차트 목록 */
+.chart-pick-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; }
+@media (max-width: 560px) { .chart-pick-list { grid-template-columns: 1fr; } }

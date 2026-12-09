@@ -185,14 +185,55 @@
   }
 
   let lastNow = null;
+  // [차트 선택]: 보여 줄 차트 고르기 — 숨긴 차트 id 목록을 이 브라우저에 기억 (새로 생긴 차트는 기본으로 보임)
+  const HIDE_KEY = 'myAsset.market.hiddenCharts';
+  function hiddenCharts() {
+    try { const s = JSON.parse(localStorage.getItem(HIDE_KEY) || '[]'); return Array.isArray(s) ? s : []; } catch (e) { return []; }
+  }
+  function saveHiddenCharts(list) { try { list.length ? localStorage.setItem(HIDE_KEY, JSON.stringify(list)) : localStorage.removeItem(HIDE_KEY); } catch (e) { /* 무시 */ } }
+  // 차트 이름 (제목에서 괄호 밖 첫 ' · ' 앞까지 — 예: '국제 유가 (WTI · 브렌트유, 달러/배럴)' 은 그대로)
+  const shortTitle = m => {
+    const t = m.title;
+    let depth = 0;
+    for (let i = 0; i < t.length; i++) {
+      if (t[i] === '(') depth++;
+      else if (t[i] === ')') depth--;
+      else if (!depth && t.startsWith(' · ', i)) return t.slice(0, i);
+    }
+    return t;
+  };
+  function chartPickDialog() {
+    const hid = hiddenCharts();
+    const dlg = App.modal({
+      title: '표시할 차트 선택',
+      body: `<div class="form">
+        <div class="small muted">체크한 차트만 아래에 보여 줍니다 (이 브라우저에 기억).</div>
+        <div class="toolbar"><button type="button" class="btn btn-sm" data-all="1">전체 선택</button><button type="button" class="btn btn-sm" data-all="0">전체 해제</button></div>
+        <div class="chart-pick-list">${MARKETS.map(m => `<label class="check"><input type="checkbox" data-cid="${m.id}" ${hid.includes(m.id) ? '' : 'checked'}> ${esc(shortTitle(m))}</label>`).join('')}</div>
+        <div class="notice" id="cp-err" hidden></div></div>`,
+      buttons: [{ label: '취소' }, {
+        label: '적용', kind: 'primary', onClick: api => {
+          const boxes = [...api.body.querySelectorAll('[data-cid]')];
+          if (!boxes.some(b => b.checked)) { const e = api.body.querySelector('#cp-err'); e.hidden = false; e.textContent = '차트를 1개 이상 고르세요.'; return; }
+          saveHiddenCharts(boxes.filter(b => !b.checked).map(b => b.dataset.cid));
+          api.close();
+          render();
+        }
+      }]
+    });
+    dlg.body.querySelectorAll('[data-all]').forEach(b => b.onclick = () => dlg.body.querySelectorAll('[data-cid]').forEach(x => { x.checked = b.dataset.all === '1'; }));
+  }
+
   async function marketSection() {
     const el = document.getElementById('mkt-sec');
     if (!el) return;
     const p = CHART_PERIODS.find(x => x[0] === fxPeriod); // 위쪽 버튼도 1주~10년 + 최대
+    const hid = hiddenCharts();
+    const shown = MARKETS.filter(m => !hid.includes(m.id));
     el.innerHTML = `
       <div class="sec-hd"><h2>지표별 추이 <span class="muted small">· 주식 · 공포·탐욕 · 금·비트코인 · 변동성 · 환율·달러 · 유가 · 금리 · 김치 프리미엄 · BTC 도미넌스 · 구리/금 · 금/은 · KB 선도50 · PIR</span></h2>
         <div class="seg" role="group" aria-label="평균 기간">${CHART_PERIODS.map(([k, l]) => `<button type="button" data-fxp="${k}" class="${k === fxPeriod ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-      ${MARKETS.map(m => `<div class="card pad mkt-card" id="mkt-${m.id}"><div class="muted small">불러오는 중…</div></div>`).join('')}`;
+      ${shown.map(m => `<div class="card pad mkt-card" id="mkt-${m.id}"><div class="muted small">불러오는 중…</div></div>`).join('')}`;
     el.querySelectorAll('[data-fxp]').forEach(b => b.onclick = () => {
       fxPeriod = b.dataset.fxp;
       try { localStorage.setItem(FX_KEY, fxPeriod); } catch (e) { /* 무시 */ }
@@ -200,7 +241,7 @@
       marketSection();
     });
     lastNow = await DataService.getFxRate();
-    await Promise.all(MARKETS.map(m => marketPanel(m, p).catch(e => {
+    await Promise.all(shown.map(m => marketPanel(m, p).catch(e => {
       const box = document.getElementById('mkt-' + m.id);
       if (box) box.innerHTML = `<h3 class="sec-sub" style="margin-top:0">${m.title}</h3><div class="notice">불러오지 못했습니다: ${esc(e.message)}</div>`;
     })));
@@ -491,8 +532,10 @@
     document.getElementById('main').innerHTML = `
       <div class="page-hd">
         <div><h1>시장 지표</h1><p class="desc">주요 ETF·비트코인·환율·달러 인덱스·유가의 추이와 이동평균을 봅니다. 위쪽 기간 버튼은 차트에 보이는 구간을, 차트마다 있는 체크박스는 그릴 이동평균을 고릅니다.</p></div>
+        <div class="toolbar"><button type="button" class="btn" id="btn-charts" title="아래에 보여 줄 차트를 고릅니다">📊 차트 선택 <span class="muted small">(${MARKETS.length - hiddenCharts().filter(id => MARKETS.some(m => m.id === id)).length}/${MARKETS.length})</span></button></div>
       </div>
       <div class="sec" id="mkt-sec"></div>`;
+    document.getElementById('btn-charts').onclick = chartPickDialog;
     marketSection();
   }
 
