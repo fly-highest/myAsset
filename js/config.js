@@ -92,3 +92,9 @@ window.Styles = {
     return m ? [['GROWTH', m[1] / 100], ['DIVIDEND', (100 - m[1]) / 100]] : [[c, 1]];
   }
 };
+// 현금(차용) = 빌린 돈. 현금(CASH-KRW)과 똑같이 다루되, 상단 [⚙ 설정]에서 '차용금액도 자산에 합산'을 끄면
+// 모든 합계·통계·이력 스냅샷에서 뺍니다. (켜면 자산 성향 = 현금)  종목 검색 목록에는 화면이 직접 넣어 줌 (DB 목록에 없음)
+window.Loan = {
+  CATALOG: { name: '현금(차용)', eng_name: 'Cash KRW (Borrowed)', symbol: 'CASH-LOAN', exchange: 'CASH', asset_type: 'CASH', currency: 'KRW', market: 'CASH', listed: true },
+  is(i) { return !!i && String(i.symbol || '').toUpperCase() === 'CASH-LOAN' && String(i.exchange || '').toUpperCase() === 'CASH'; }
+};

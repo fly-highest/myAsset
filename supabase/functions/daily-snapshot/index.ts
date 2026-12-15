@@ -42,6 +42,8 @@ function makeSnapshot(state: Any, date: string, prices: Map<string, number>, fxR
   const entries = (state.holdings || []).map((h: Any) => {
     const inst = instMap[h.instrument_id], acc = accMap[h.account_id];
     if (!inst || !acc) return null;
+    // 현금(차용): 설정(⚙)에서 '자산에 합산'을 켜지 않았으면 뺌 (화면 js/dataService.js countedHoldings 와 같음)
+    if (!state.meta?.loanInclude && String(inst.symbol || '').toUpperCase() === 'CASH-LOAN' && String(inst.exchange || '').toUpperCase() === 'CASH') return null;
     let price: number | null | undefined = inst.asset_type === 'CASH' ? 1 : prices.get(instKey(inst.symbol, inst.exchange));
     if (price == null && manual[inst.id]) price = Number(manual[inst.id].price); // 시세가 없으면 직접 입력한 현재가
     if (price == null) price = Number(h.avg_price); // 그것도 없으면 평균매입가

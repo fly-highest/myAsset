@@ -8,7 +8,7 @@
   let tab = hashTab() || 'composition';
 
   async function render() {
-    const { model, status, instruments } = await App.loadCurrentModel();
+    const { model, status, instruments } = await App.loadCurrentModel({ all: true }); // 현금(차용)도 보여서 고칠 수 있게
     const mode = App.mode;
     const main = document.getElementById('main');
     const heldCount = {};

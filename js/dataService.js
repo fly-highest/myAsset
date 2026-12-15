@@ -613,8 +613,9 @@ window.DataService = (function () {
   // 심볼 목록으로 종목 조회 (100개씩 나눠서)
   async function lookupSecurities(symbols) {
     const uniq = [...new Set((symbols || []).map(s => String(s).trim().toUpperCase()).filter(Boolean))];
-    if (!useDb()) return MOCK.catalog.items.filter(c => uniq.includes(c.symbol.toUpperCase()));
-    const out = [];
+    const builtin = uniq.includes(Loan.CATALOG.symbol) ? [{ ...Loan.CATALOG }] : [];
+    if (!useDb()) return MOCK.catalog.items.filter(c => uniq.includes(c.symbol.toUpperCase())).concat(builtin);
+    const out = [...builtin];
     for (let i = 0; i < uniq.length; i += 100) {
       const part = uniq.slice(i, i + 100).map(s => '"' + s.replace(/"/g, '') + '"').join(',');
       out.push(...await sbGet(`securities?select=${SEC_COLS}&symbol=in.(${encodeURIComponent(part)})`));
@@ -624,9 +625,9 @@ window.DataService = (function () {
   // 전체 목록 (엑셀 '종목목록' 시트용). 한 번 받으면 페이지를 닫을 때까지 재사용
   let allSecCache = null;
   async function allSecurities() {
-    if (!useDb()) return MOCK.catalog.items;
+    if (!useDb()) return MOCK.catalog.items.concat([{ ...Loan.CATALOG }]);
     if (allSecCache) return allSecCache;
-    const out = [];
+    const out = [{ ...Loan.CATALOG }];
     for (let offset = 0; ; offset += 1000) {
       const part = await sbGet(`securities?select=symbol,exchange,name,eng_name,asset_type,currency&listed=is.true&order=exchange.asc,symbol.asc&limit=1000&offset=${offset}`);
       out.push(...part);
@@ -726,6 +727,11 @@ window.DataService = (function () {
       const rank = x => (x.symbol.toUpperCase() === up ? 0 : x.symbol.toUpperCase().startsWith(up) ? 1 : String(x.name).toUpperCase().startsWith(up) ? 2 : 3);
       found.sort((a, b) => rank(a) - rank(b) || String(a.name).length - String(b.name).length);
     }
+    // 현금(차용)은 DB 목록에 없으므로 직접 넣음 (현금 바로 뒤, 없으면 맨 앞)
+    if (match(Loan.CATALOG) && !found.some(x => Loan.is(x))) {
+      const at = found.findIndex(x => x.symbol === 'CASH-KRW');
+      found.splice(at + 1, 0, { ...Loan.CATALOG });
+    }
     found.filter(x => !regKeys.has(catalogKey(x))).slice(0, 60)
       .forEach(x => list.push({ ...x, id: null, asset_group: null, registered: false }));
     return list;
@@ -736,6 +742,12 @@ window.DataService = (function () {
     const found = state.instruments.find(i => catalogKey(i) === catalogKey(entry));
     if (found) return clone(found);
     const inst = await addInstrument({ name: entry.name, eng_name: entry.eng_name, symbol: entry.symbol, exchange: entry.exchange, asset_type: entry.asset_type, currency: entry.currency, asset_group: null });
+    if (Loan.is(inst)) { // 현금(차용): 현금과 같은 자산군 · 합산 설정에 따른 성향
+      const s = state.instruments.find(i => i.id === inst.id);
+      if (Groups.has('CASH')) s.asset_group = inst.asset_group = 'CASH';
+      if (getLoanInclude()) s.style = inst.style = 'CASH';
+      commit();
+    }
     trackInstruments([inst]);
     return inst;
   }
@@ -806,6 +818,19 @@ window.DataService = (function () {
     return { quantity: q, avg_price: ap, avg_fx_rate: fx };
   }
   async function getHoldings() { return clone(state.holdings); }
+  // 현금(차용) 합산 설정 (상단 [⚙ 설정]) — 켜면 자산 성향을 현금으로
+  function getLoanInclude() { return !!state.meta.loanInclude; }
+  async function setLoanInclude(on) {
+    state.meta.loanInclude = !!on;
+    state.instruments.filter(i => Loan.is(i)).forEach(i => { i.style = on ? 'CASH' : null; i.updated_at = nowISO(); });
+    commit();
+  }
+  // 합계에 넣을 보유 (합산을 끄면 현금(차용) 보유를 뺌)
+  function countedHoldings(holdings, instruments) {
+    if (getLoanInclude()) return holdings;
+    const loanIds = new Set(instruments.filter(i => Loan.is(i)).map(i => i.id));
+    return holdings.filter(h => !loanIds.has(h.instrument_id));
+  }
   async function addHolding(h) {
     const inst = state.instruments.find(x => x.id === h.instrument_id);
     if (!inst) throw fail('종목을 찾을 수 없습니다.');
@@ -977,7 +1002,7 @@ window.DataService = (function () {
     const fx = (await getFxRate()).rate;
     const instMap = Object.fromEntries(state.instruments.map(i => [i.id, i]));
     const accMap = Object.fromEntries(state.accounts.map(a => [a.id, a]));
-    const entries = state.holdings.map(h => {
+    const entries = countedHoldings(state.holdings, state.instruments).map(h => {
       const inst = instMap[h.instrument_id];
       let price = inst.asset_type === 'CASH' ? 1 : prices[inst.id];
       if (price == null) price = h.avg_price;
@@ -1483,7 +1508,7 @@ window.DataService = (function () {
     getInstruments, searchInstruments, addInstrument, updateInstrumentGroup,
     getCatalogInfo, syncCatalog, autoSyncCatalogIfDue, searchCatalog, ensureInstrument, trackInstruments, trackDaily,
     updateInstrumentAttrs,
-    getHoldings, addHolding, updateHolding, deleteHolding,
+    getHoldings, addHolding, updateHolding, deleteHolding, getLoanInclude, setLoanInclude, countedHoldings,
     getPrices, getFxRate, getFxHistory, getGoldRate, xauOn, getPriceMeta, getPriceStatus, refreshPrices, getQqqSignal, setManualPrice, getManualPrice,
     getStatsPresets, saveStatsPreset, updateStatsPreset, deleteStatsPreset,
     getSnapshots, getSnapshotItems, createDailySnapshot, startRealHistory, autoDailySnapshot, ensureHistory,

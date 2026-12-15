@@ -70,7 +70,7 @@ window.App = (function () {
     el.innerHTML = `
       <div class="hdr-inner">
         <a class="brand" href="index.html">my<b>Asset</b>${session ? '' : ' <span class="badge-mock" title="로그인하지 않아 이 브라우저에만 저장됩니다">Mock</span>'}</a>
-        <nav class="nav">${PAGES.map(p => `<a href="${p.href}" class="${p.key === pageKey ? 'active' : ''}">${p.label}</a>`).join('')}</nav>
+        <nav class="nav">${PAGES.map(p => `<a href="${p.href}" class="${p.key === pageKey ? 'active' : ''}">${p.label}</a>`).join('')}<button type="button" class="nav-set" id="btn-settings" title="화면 전체에 적용되는 설정">⚙ 설정</button></nav>
         <div class="hdr-right">
           <span class="chip fx-chip" id="hdr-fx" title="적용 환율 (USD/KRW) — 손익 계산에 쓰는 현재 환율">$1 = <b>…</b> <span class="asof" id="hdr-asof"></span></span>
           <span class="chip fx-chip" id="hdr-gold" ${app.mode === 'GOLD' ? '' : 'hidden'} title="금환산에 쓰는 금 1g 가격 = 국제 금시세(달러/온스) ÷ 31.1035">금 1g = <b>…</b></span>
@@ -84,6 +84,7 @@ window.App = (function () {
         </div>
       </div>`;
     el.querySelector('#btn-refresh-prices').addEventListener('click', refreshPricesNow);
+    el.querySelector('#btn-settings').addEventListener('click', settingsDialog);
     // 나이트 모드 전환 (js/theme.js): 색은 바로 바뀌고, 차트는 다시 그림
     const tb = el.querySelector('#btn-theme');
     if (tb) {
@@ -184,6 +185,31 @@ window.App = (function () {
     DataService.trackDaily(); // 등록된 종목의 현재가를 서버가 가져오도록 하루 한 번 알림
   }
 
+  // ---------------- 설정 (상단 ⚙) ----------------
+  function settingsDialog() {
+    const on = DataService.getLoanInclude();
+    modal({
+      title: '설정',
+      body: `
+        <div class="set-sec">
+          <h4>현금(차용)</h4>
+          <label class="check"><input type="checkbox" id="set-loan" ${on ? 'checked' : ''}> 차용금액도 자산에 합산</label>
+          <p class="small muted">빌린 돈을 <b>현금(차용)</b> 종목으로 보유에 넣어 두었을 때 적용됩니다.<br>
+          · 체크: 총액·자산군·통계·이력에 합산하고, 자산 성향은 <b>현금</b>으로 둡니다.<br>
+          · 해제: 모든 합계에서 뺍니다. (계좌/자산관리에서는 계속 보이고 고칠 수 있습니다)<br>
+          · 이미 저장된 지난 이력은 바뀌지 않고, 다음 스냅샷부터 적용됩니다.</p>
+        </div>`,
+      buttons: [
+        { label: '취소' },
+        { label: '적용', kind: 'primary', onClick: async api => {
+          const v = api.body.querySelector('#set-loan').checked;
+          api.close();
+          if (v !== on) { await DataService.setLoanInclude(v); toast(v ? '현금(차용)을 자산에 합산합니다.' : '현금(차용)을 합계에서 뺍니다.'); rerender(); }
+        } }
+      ]
+    });
+  }
+
   // ---------------- 모달 ----------------
   function modal({ title, body, buttons = [], size = '', onClose }) {
     const wrap = document.createElement('div');
@@ -271,11 +297,13 @@ window.App = (function () {
   }
 
   // 현재 현황 모델 로드
-  async function loadCurrentModel() {
-    const [accounts, holdings, instruments, priceMeta, fxInfo, status] = await Promise.all([
+  // all: 현금(차용)을 합산하지 않는 설정이어도 모두 포함 (계좌/자산관리에서 보유를 고칠 수 있게)
+  async function loadCurrentModel({ all = false } = {}) {
+    const [accounts, allHoldings, instruments, priceMeta, fxInfo, status] = await Promise.all([
       DataService.getAccounts(), DataService.getHoldings(), DataService.getInstruments(),
       DataService.getPriceMeta(), DataService.getFxRate(), DataService.getStatus()
     ]);
+    const holdings = all ? allHoldings : DataService.countedHoldings(allHoldings, instruments);
     const prices = Object.fromEntries(Object.entries(priceMeta).map(([id, m]) => [id, m.price]));
     const model = Calc.buildModel({ accounts, holdings, instruments, prices, priceMeta, fx: fxInfo.rate });
     // 금환산 모드용: 지금 국제 금시세
