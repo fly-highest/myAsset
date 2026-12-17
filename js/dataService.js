@@ -949,6 +949,41 @@ window.DataService = (function () {
     };
   }
 
+  // 현금(차용) 합산을 끈 상태에서 이력을 볼 때: 저장된 스냅샷에서 현금(차용)을 빼고 합계를 다시 계산한 사본
+  //   (저장본은 그대로 두므로 합산을 다시 켜면 원래대로 보임 — 합산을 켠 채 저장된 날도 설정을 따름)
+  function withoutLoan(sn) {
+    const loans = sn.items.filter(it => Loan.is(it));
+    if (!loans.length) return sn;
+    const s = { ...sn.snapshot, group_values: { ...sn.snapshot.group_values }, group_invested: { ...sn.snapshot.group_invested } };
+    loans.forEach(it => {
+      const r = Calc.row(it, it.currency, it.current_price, it.exchange_rate), g = Groups.of(it);
+      s.total_value_krw -= r.valK; s.total_invested_krw -= r.invK;
+      if (s.group_values[g] != null) s.group_values[g] -= r.valK;
+      if (s.group_invested[g] != null) s.group_invested[g] -= r.invK;
+    });
+    const round = o => Object.keys(o).forEach(k => { o[k] = Math.round(o[k]); });
+    s.total_value_krw = Math.round(s.total_value_krw); s.total_invested_krw = Math.round(s.total_invested_krw);
+    round(s.group_values); round(s.group_invested);
+    s.total_profit_krw = s.total_value_krw - s.total_invested_krw;
+    s.total_return_pct = Calc.pct(s.total_profit_krw, s.total_invested_krw);
+    s.item_count = sn.items.length - loans.length;
+    if (s.xau_usd && s.group_values_gold_g) { // 금환산 합계도 같이
+      const gv = { ...s.group_values_gold_g }, gi = { ...s.group_invested_gold_g };
+      const r2 = v => Math.round(v * 100) / 100;
+      loans.forEach(it => {
+        const g = it.asset_group || 'OTHER_STOCK';
+        s.total_value_gold_g -= it.value_gold_g || 0; s.total_invested_gold_g -= it.invested_gold_g || 0;
+        if (gv[g] != null) gv[g] = r2(gv[g] - (it.value_gold_g || 0));
+        if (gi[g] != null) gi[g] = r2(gi[g] - (it.invested_gold_g || 0));
+      });
+      s.total_value_gold_g = r2(s.total_value_gold_g); s.total_invested_gold_g = r2(s.total_invested_gold_g);
+      s.total_profit_gold_g = r2(s.total_value_gold_g - s.total_invested_gold_g);
+      s.total_return_gold_pct = Calc.pct(s.total_profit_gold_g, s.total_invested_gold_g);
+      s.group_values_gold_g = gv; s.group_invested_gold_g = gi;
+    }
+    return { ...sn, snapshot: s, items: sn.items.filter(it => !Loan.is(it)) };
+  }
+
   let baseCache = null, snapCache = null;
   function scheduledLastDate() {
     const t = Fmt.todayKST();
@@ -963,7 +998,9 @@ window.DataService = (function () {
     }
     if (!snapCache) {
       const extraDates = new Set(state.extraSnapshots.map(s => s.snapshot.snapshot_date));
-      const list = baseCache.list.filter(s => !extraDates.has(s.snapshot.snapshot_date)).concat(state.extraSnapshots);
+      const loanOff = !getLoanInclude();
+      const list = baseCache.list.filter(s => !extraDates.has(s.snapshot.snapshot_date)).concat(state.extraSnapshots)
+        .map(s => (loanOff ? withoutLoan(s) : s));
       list.sort((a, b) => (a.snapshot.snapshot_date < b.snapshot.snapshot_date ? -1 : 1));
       snapCache = { list, byId: Object.fromEntries(list.map(s => [s.snapshot.id, s])) };
     }
